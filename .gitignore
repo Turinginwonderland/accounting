@@ -1,0 +1,4 @@
+*.csv
+*.xls
+*.xlsx
+_xlsx_probe/

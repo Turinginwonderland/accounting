@@ -1,0 +1,1162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>轻量级记账统计</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'ui-sans-serif', 'system-ui', 'Segoe UI', 'Microsoft YaHei', 'sans-serif']
+          },
+          boxShadow: {
+            soft: '0 14px 38px rgba(15, 23, 42, 0.08)'
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="min-h-screen bg-slate-100 text-slate-900">
+  <main class="mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 py-5 sm:px-6 lg:px-8">
+    <header class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+      <div>
+        <p class="text-sm font-medium text-teal-700">微信 / 支付宝账单合并 · LocalStorage 本地保存</p>
+        <h1 class="mt-1 text-2xl font-semibold text-slate-950 sm:text-3xl">轻量级记账统计</h1>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="openAddModalBtn" type="button" class="inline-flex h-10 items-center justify-center rounded-md bg-teal-600 px-4 text-sm font-semibold text-white transition hover:bg-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2">
+          添加记录
+        </button>
+        <button id="exportBtn" type="button" class="inline-flex h-10 items-center justify-center rounded-md bg-slate-900 px-4 text-sm font-medium text-white transition hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-500 focus:ring-offset-2">
+          导出备份 JSON
+        </button>
+        <label for="importFile" class="inline-flex h-10 cursor-pointer items-center justify-center rounded-md border border-slate-300 bg-white px-4 text-sm font-medium text-slate-800 transition hover:bg-slate-50 focus-within:ring-2 focus-within:ring-teal-500 focus-within:ring-offset-2">
+          导入微信/支付宝账单
+        </label>
+        <input id="importFile" class="sr-only" type="file" accept="application/json,.json,text/csv,.csv,.xlsx,.xls" multiple />
+      </div>
+    </header>
+
+    <section class="grid gap-4 md:grid-cols-4" aria-label="本月统计看板">
+      <article class="rounded-lg border border-slate-200 bg-white p-5 shadow-soft">
+        <p class="text-sm font-medium text-slate-500">本月总收入</p>
+        <p id="monthIncome" class="mt-3 break-words text-2xl font-semibold text-emerald-600">￥0.00</p>
+      </article>
+      <article class="rounded-lg border border-slate-200 bg-white p-5 shadow-soft">
+        <p class="text-sm font-medium text-slate-500">本月总支出</p>
+        <p id="monthExpense" class="mt-3 break-words text-2xl font-semibold text-rose-600">￥0.00</p>
+      </article>
+      <article class="rounded-lg border border-slate-200 bg-white p-5 shadow-soft">
+        <p class="text-sm font-medium text-slate-500">本月结余</p>
+        <p id="monthBalance" class="mt-3 break-words text-2xl font-semibold text-emerald-600">￥0.00</p>
+      </article>
+      <article class="rounded-lg border border-slate-200 bg-white p-5 shadow-soft">
+        <p class="text-sm font-medium text-slate-500">全部记录</p>
+        <p id="totalCount" class="mt-3 break-words text-2xl font-semibold text-slate-950">0 条</p>
+      </article>
+    </section>
+
+    <section class="grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.85fr)]">
+      <article class="rounded-lg border border-slate-200 bg-white p-5 shadow-soft">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 class="text-lg font-semibold text-slate-950">近 6 个月收支趋势</h2>
+            <p class="mt-1 text-sm text-slate-500">按月份汇总收入、支出与结余。</p>
+          </div>
+          <span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">柱状图</span>
+        </div>
+        <div class="mt-4 h-[280px]">
+          <canvas id="monthlyChart" aria-label="近 6 个月收支趋势"></canvas>
+        </div>
+      </article>
+
+      <article class="rounded-lg border border-slate-200 bg-white p-5 shadow-soft">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 class="text-lg font-semibold text-slate-950">本月支出分类</h2>
+            <p class="mt-1 text-sm text-slate-500">按分类展示支出结构。</p>
+          </div>
+          <span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">饼图</span>
+        </div>
+        <div class="mt-4 h-[280px]">
+          <canvas id="categoryChart" aria-label="本月支出分类"></canvas>
+        </div>
+      </article>
+    </section>
+
+    <section class="rounded-lg border border-slate-200 bg-white shadow-soft">
+      <div class="flex flex-col gap-4 border-b border-slate-200 p-5">
+        <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <h2 class="text-lg font-semibold text-slate-950">历史账单</h2>
+            <p id="recordCount" class="mt-1 text-sm text-slate-500">共 0 条记录，已选 0 条</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="selectAllBtn" type="button" class="inline-flex h-9 items-center justify-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 transition hover:bg-slate-50">
+              全选当前列表
+            </button>
+            <button id="clearSelectionBtn" type="button" class="inline-flex h-9 items-center justify-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 transition hover:bg-slate-50">
+              取消选择
+            </button>
+            <button id="bulkDeleteBtn" type="button" disabled class="inline-flex h-9 items-center justify-center rounded-md bg-rose-600 px-3 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:bg-slate-300">
+              批量删除
+            </button>
+            <button id="clearAllBtn" type="button" class="inline-flex h-9 items-center justify-center rounded-md border border-rose-200 bg-white px-3 text-sm font-semibold text-rose-600 transition hover:bg-rose-50">
+              清空全部记录
+            </button>
+          </div>
+        </div>
+
+        <div class="grid gap-3 md:grid-cols-4">
+          <label class="grid gap-1.5">
+            <span class="text-xs font-medium text-slate-500">月份</span>
+            <input id="monthFilter" type="month" class="h-10 rounded-md border border-slate-300 bg-white px-3 text-sm outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100" />
+          </label>
+          <label class="grid gap-1.5">
+            <span class="text-xs font-medium text-slate-500">类型</span>
+            <select id="typeFilter" class="h-10 rounded-md border border-slate-300 bg-white px-3 text-sm outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100">
+              <option value="">全部</option>
+              <option value="income">收入</option>
+              <option value="expense">支出</option>
+            </select>
+          </label>
+          <label class="grid gap-1.5">
+            <span class="text-xs font-medium text-slate-500">分类</span>
+            <select id="categoryFilter" class="h-10 rounded-md border border-slate-300 bg-white px-3 text-sm outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100">
+              <option value="">全部</option>
+              <option value="餐饮">餐饮</option>
+              <option value="交通">交通</option>
+              <option value="购物">购物</option>
+              <option value="娱乐">娱乐</option>
+              <option value="工资">工资</option>
+              <option value="其他">其他</option>
+            </select>
+          </label>
+          <label class="grid gap-1.5">
+            <span class="text-xs font-medium text-slate-500">搜索</span>
+            <input id="searchInput" type="search" placeholder="对方、商品、备注" class="h-10 rounded-md border border-slate-300 bg-white px-3 text-sm outline-none placeholder:text-slate-400 focus:border-teal-500 focus:ring-2 focus:ring-teal-100" />
+          </label>
+        </div>
+      </div>
+
+      <div class="hidden overflow-x-auto md:block">
+        <table class="w-full min-w-[920px] text-left text-sm">
+          <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+            <tr>
+              <th class="w-12 px-5 py-3 font-semibold">
+                <input id="headerCheckbox" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500" />
+              </th>
+              <th class="px-5 py-3 font-semibold">日期</th>
+              <th class="px-5 py-3 font-semibold">类型</th>
+              <th class="px-5 py-3 font-semibold">分类</th>
+              <th class="px-5 py-3 font-semibold">备注</th>
+              <th class="px-5 py-3 font-semibold">来源</th>
+              <th class="px-5 py-3 text-right font-semibold">金额</th>
+              <th class="px-5 py-3 text-right font-semibold">操作</th>
+            </tr>
+          </thead>
+          <tbody id="recordTableBody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+
+      <div id="recordCards" class="grid gap-3 p-4 md:hidden"></div>
+      <div id="emptyState" class="hidden px-5 py-12 text-center">
+        <p class="text-base font-medium text-slate-700">暂无账单记录</p>
+        <p class="mt-1 text-sm text-slate-500">导入微信/支付宝账单，或手动添加第一笔记录。</p>
+      </div>
+    </section>
+  </main>
+
+  <div id="recordModal" class="fixed inset-0 z-40 hidden items-center justify-center bg-slate-950/50 px-4 py-6">
+    <form id="recordForm" class="w-full max-w-lg rounded-lg bg-white p-5 shadow-2xl">
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <h2 id="modalTitle" class="text-lg font-semibold text-slate-950">添加记录</h2>
+          <p class="mt-1 text-sm text-slate-500">手动记录或修正导入后的账单项。</p>
+        </div>
+        <button id="closeModalBtn" type="button" class="inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-300 text-xl leading-none text-slate-600 transition hover:bg-slate-50" aria-label="关闭">×</button>
+      </div>
+
+      <input id="editingId" type="hidden" />
+
+      <div class="mt-5 grid gap-4">
+        <label class="grid gap-1.5">
+          <span class="text-sm font-medium text-slate-700">金额</span>
+          <input id="amount" name="amount" type="number" min="0.01" step="0.01" required placeholder="例如：35.50" class="h-11 rounded-md border border-slate-300 bg-white px-3 text-base outline-none placeholder:text-slate-400 focus:border-teal-500 focus:ring-2 focus:ring-teal-100" />
+        </label>
+
+        <div class="grid grid-cols-2 gap-3">
+          <label class="grid gap-1.5">
+            <span class="text-sm font-medium text-slate-700">类型</span>
+            <select id="type" name="type" class="h-11 rounded-md border border-slate-300 bg-white px-3 text-base outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100">
+              <option value="income">收入</option>
+              <option value="expense">支出</option>
+            </select>
+          </label>
+
+          <label class="grid gap-1.5">
+            <span class="text-sm font-medium text-slate-700">分类</span>
+            <select id="category" name="category" class="h-11 rounded-md border border-slate-300 bg-white px-3 text-base outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100">
+              <option value="餐饮">餐饮</option>
+              <option value="交通">交通</option>
+              <option value="购物">购物</option>
+              <option value="娱乐">娱乐</option>
+              <option value="工资">工资</option>
+              <option value="其他">其他</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="grid gap-1.5">
+          <span class="text-sm font-medium text-slate-700">日期</span>
+          <input id="date" name="date" type="date" required class="h-11 rounded-md border border-slate-300 bg-white px-3 text-base outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100" />
+        </label>
+
+        <label class="grid gap-1.5">
+          <span class="text-sm font-medium text-slate-700">备注</span>
+          <input id="note" name="note" type="text" maxlength="80" placeholder="可选，例如交易对方或商品说明" class="h-11 rounded-md border border-slate-300 bg-white px-3 text-base outline-none placeholder:text-slate-400 focus:border-teal-500 focus:ring-2 focus:ring-teal-100" />
+        </label>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button id="cancelFormBtn" type="button" class="inline-flex h-10 items-center justify-center rounded-md border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 transition hover:bg-slate-50">取消</button>
+          <button type="submit" class="inline-flex h-10 items-center justify-center rounded-md bg-teal-600 px-4 text-sm font-semibold text-white transition hover:bg-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2">保存</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <div id="toast" class="fixed bottom-5 left-1/2 z-50 hidden w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-lg border border-slate-200 bg-white p-4 shadow-2xl">
+    <div class="flex items-center justify-between gap-3">
+      <p id="toastText" class="text-sm text-slate-700"></p>
+      <button id="undoDeleteBtn" type="button" class="shrink-0 text-sm font-semibold text-teal-700 hover:text-teal-800">撤销</button>
+    </div>
+  </div>
+
+  <script>
+    /*
+      应用说明：
+      1. 本页面没有后端，所有记录都保存在当前浏览器的 localStorage；
+      2. 手动添加、编辑、删除、导入后的记录都会立即写回 localStorage；
+      3. JSON 是本页面自己的备份格式；
+      4. 微信/支付宝账单导入支持 CSV 和 XLSX，会先识别真实表头，再转换成本页面统一结构；
+      5. 微信账单和支付宝账单合并时优先用交易号去重，避免重复导入同一笔交易。
+    */
+
+    const STORAGE_KEY = 'lightweight_accounting_records_v2';
+    const OLD_STORAGE_KEY = 'lightweight_accounting_records_v1';
+    const CATEGORY_LIST = ['餐饮', '交通', '购物', '娱乐', '工资', '其他'];
+    const CHART_COLORS = ['#14b8a6', '#f97316', '#0ea5e9', '#8b5cf6', '#f43f5e', '#64748b'];
+
+    const form = document.querySelector('#recordForm');
+    const modal = document.querySelector('#recordModal');
+    const modalTitle = document.querySelector('#modalTitle');
+    const editingIdInput = document.querySelector('#editingId');
+    const amountInput = document.querySelector('#amount');
+    const typeInput = document.querySelector('#type');
+    const categoryInput = document.querySelector('#category');
+    const dateInput = document.querySelector('#date');
+    const noteInput = document.querySelector('#note');
+    const openAddModalBtn = document.querySelector('#openAddModalBtn');
+    const closeModalBtn = document.querySelector('#closeModalBtn');
+    const cancelFormBtn = document.querySelector('#cancelFormBtn');
+    const monthIncomeEl = document.querySelector('#monthIncome');
+    const monthExpenseEl = document.querySelector('#monthExpense');
+    const monthBalanceEl = document.querySelector('#monthBalance');
+    const totalCountEl = document.querySelector('#totalCount');
+    const recordTableBody = document.querySelector('#recordTableBody');
+    const recordCards = document.querySelector('#recordCards');
+    const recordCount = document.querySelector('#recordCount');
+    const emptyState = document.querySelector('#emptyState');
+    const exportBtn = document.querySelector('#exportBtn');
+    const importFile = document.querySelector('#importFile');
+    const monthFilter = document.querySelector('#monthFilter');
+    const typeFilter = document.querySelector('#typeFilter');
+    const categoryFilter = document.querySelector('#categoryFilter');
+    const searchInput = document.querySelector('#searchInput');
+    const selectAllBtn = document.querySelector('#selectAllBtn');
+    const clearSelectionBtn = document.querySelector('#clearSelectionBtn');
+    const bulkDeleteBtn = document.querySelector('#bulkDeleteBtn');
+    const clearAllBtn = document.querySelector('#clearAllBtn');
+    const headerCheckbox = document.querySelector('#headerCheckbox');
+    const toast = document.querySelector('#toast');
+    const toastText = document.querySelector('#toastText');
+    const undoDeleteBtn = document.querySelector('#undoDeleteBtn');
+
+    let records = loadRecords();
+    let selectedIds = new Set();
+    let lastDeletedRecords = [];
+    let toastTimer = null;
+    let monthlyChart = null;
+    let categoryChart = null;
+
+    function getTodayString() {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    }
+
+    function getCurrentMonthPrefix() {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    }
+
+    function createId(prefix = 'manual') {
+      const randomPart = window.crypto && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(16).slice(2);
+      return `${prefix}-${Date.now()}-${randomPart}`;
+    }
+
+    // 从 localStorage 读取记录。为了兼容旧版本，也会尝试读取 v1 key 并迁移到 v2 key。
+    function loadRecords() {
+      try {
+        const rawData = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(OLD_STORAGE_KEY);
+        if (!rawData) {
+          return [];
+        }
+
+        const parsedData = JSON.parse(rawData);
+        if (!Array.isArray(parsedData)) {
+          return [];
+        }
+
+        const normalizedRecords = parsedData
+          .map((record) => ({
+            id: typeof record.id === 'string' ? record.id : createId('legacy'),
+            amount: Number(record.amount),
+            type: record.type,
+            category: CATEGORY_LIST.includes(record.category) ? record.category : '其他',
+            date: record.date,
+            note: typeof record.note === 'string' ? record.note : '',
+            source: record.source || 'manual',
+            sourceKey: record.sourceKey || ''
+          }))
+          .filter(isValidRecord);
+
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(normalizedRecords));
+        return normalizedRecords;
+      } catch (error) {
+        console.warn('读取本地账单失败，已使用空数据初始化：', error);
+        return [];
+      }
+    }
+
+    // 写入 localStorage。localStorage 只能保存字符串，所以这里用 JSON.stringify 序列化数组。
+    function saveRecords() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+      localStorage.removeItem(OLD_STORAGE_KEY);
+    }
+
+    // 校验统一后的记录结构。导入、编辑、读取本地缓存后都会调用，避免脏数据影响统计。
+    function isValidRecord(record) {
+      return (
+        record &&
+        typeof record.id === 'string' &&
+        typeof record.amount === 'number' &&
+        Number.isFinite(record.amount) &&
+        record.amount > 0 &&
+        (record.type === 'income' || record.type === 'expense') &&
+        CATEGORY_LIST.includes(record.category) &&
+        typeof record.date === 'string' &&
+        /^\d{4}-\d{2}-\d{2}$/.test(record.date) &&
+        typeof record.note === 'string'
+      );
+    }
+
+    function formatCurrency(value) {
+      return new Intl.NumberFormat('zh-CN', {
+        style: 'currency',
+        currency: 'CNY',
+        minimumFractionDigits: 2
+      }).format(value);
+    }
+
+    function getTypeLabel(type) {
+      return type === 'income' ? '收入' : '支出';
+    }
+
+    function getSourceLabel(source) {
+      if (source === 'wechat') return '微信';
+      if (source === 'alipay') return '支付宝';
+      if (source === 'csv') return '导入';
+      return '手动';
+    }
+
+    function openModal(mode, record = null) {
+      form.reset();
+      modalTitle.textContent = mode === 'edit' ? '编辑记录' : '添加记录';
+      editingIdInput.value = record ? record.id : '';
+      amountInput.value = record ? record.amount : '';
+      typeInput.value = record ? record.type : 'expense';
+      categoryInput.value = record ? record.category : '餐饮';
+      dateInput.value = record ? record.date : getTodayString();
+      noteInput.value = record ? record.note : '';
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      amountInput.focus();
+    }
+
+    function closeModal() {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function getFilteredRecords() {
+      const month = monthFilter.value;
+      const type = typeFilter.value;
+      const category = categoryFilter.value;
+      const keyword = searchInput.value.trim().toLowerCase();
+
+      return records
+        .filter((record) => !month || record.date.startsWith(month))
+        .filter((record) => !type || record.type === type)
+        .filter((record) => !category || record.category === category)
+        .filter((record) => {
+          if (!keyword) return true;
+          return `${record.note} ${record.category} ${getTypeLabel(record.type)} ${getSourceLabel(record.source)}`.toLowerCase().includes(keyword);
+        })
+        .sort((a, b) => {
+          const dateCompare = b.date.localeCompare(a.date);
+          return dateCompare !== 0 ? dateCompare : b.id.localeCompare(a.id);
+        });
+    }
+
+    /*
+      统计逻辑：
+      1. 本月统计使用当前年月 YYYY-MM 作为前缀；
+      2. 收入累加到 income，支出累加到 expense；
+      3. 结余 = income - expense；
+      4. 结余为负数时切换红色，否则使用绿色。
+    */
+    function updateDashboard() {
+      const currentMonth = getCurrentMonthPrefix();
+      const summary = records.reduce((result, record) => {
+        if (!record.date.startsWith(currentMonth)) {
+          return result;
+        }
+
+        if (record.type === 'income') {
+          result.income += record.amount;
+        } else {
+          result.expense += record.amount;
+        }
+
+        return result;
+      }, { income: 0, expense: 0 });
+
+      const balance = summary.income - summary.expense;
+      monthIncomeEl.textContent = formatCurrency(summary.income);
+      monthExpenseEl.textContent = formatCurrency(summary.expense);
+      monthBalanceEl.textContent = formatCurrency(balance);
+      monthBalanceEl.classList.toggle('text-rose-600', balance < 0);
+      monthBalanceEl.classList.toggle('text-emerald-600', balance >= 0);
+      totalCountEl.textContent = `${records.length} 条`;
+    }
+
+    function updateCharts() {
+      if (!window.Chart) {
+        return;
+      }
+
+      const months = [];
+      const now = new Date();
+      for (let offset = 5; offset >= 0; offset -= 1) {
+        const date = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+        months.push(`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`);
+      }
+
+      const monthlyIncome = months.map((month) => records.filter((record) => record.date.startsWith(month) && record.type === 'income').reduce((sum, record) => sum + record.amount, 0));
+      const monthlyExpense = months.map((month) => records.filter((record) => record.date.startsWith(month) && record.type === 'expense').reduce((sum, record) => sum + record.amount, 0));
+      const monthlyBalance = monthlyIncome.map((income, index) => income - monthlyExpense[index]);
+
+      const currentMonth = getCurrentMonthPrefix();
+      const categorySummary = CATEGORY_LIST.map((category) => ({
+        category,
+        amount: records
+          .filter((record) => record.date.startsWith(currentMonth) && record.type === 'expense' && record.category === category)
+          .reduce((sum, record) => sum + record.amount, 0)
+      })).filter((item) => item.amount > 0);
+
+      if (monthlyChart) {
+        monthlyChart.destroy();
+      }
+      if (categoryChart) {
+        categoryChart.destroy();
+      }
+
+      monthlyChart = new Chart(document.querySelector('#monthlyChart'), {
+        type: 'bar',
+        data: {
+          labels: months,
+          datasets: [
+            { label: '收入', data: monthlyIncome, backgroundColor: '#10b981' },
+            { label: '支出', data: monthlyExpense, backgroundColor: '#f43f5e' },
+            { label: '结余', data: monthlyBalance, type: 'line', borderColor: '#0f172a', backgroundColor: '#0f172a', tension: 0.3 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { labels: { boxWidth: 12, usePointStyle: true } },
+            tooltip: { callbacks: { label: (item) => `${item.dataset.label}: ${formatCurrency(item.raw)}` } }
+          },
+          scales: {
+            y: { ticks: { callback: (value) => Number(value).toLocaleString('zh-CN') } }
+          }
+        }
+      });
+
+      categoryChart = new Chart(document.querySelector('#categoryChart'), {
+        type: 'doughnut',
+        data: {
+          labels: categorySummary.length ? categorySummary.map((item) => item.category) : ['暂无支出'],
+          datasets: [{
+            data: categorySummary.length ? categorySummary.map((item) => item.amount) : [1],
+            backgroundColor: categorySummary.length ? CHART_COLORS : ['#e2e8f0'],
+            borderWidth: 0
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '62%',
+          plugins: {
+            legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } },
+            tooltip: { callbacks: { label: (item) => categorySummary.length ? `${item.label}: ${formatCurrency(item.raw)}` : '暂无支出' } }
+          }
+        }
+      });
+    }
+
+    function createTypeBadge(record) {
+      const badge = document.createElement('span');
+      const isIncome = record.type === 'income';
+      badge.className = `inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${isIncome ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`;
+      badge.textContent = getTypeLabel(record.type);
+      return badge;
+    }
+
+    function createCheckbox(recordId) {
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = selectedIds.has(recordId);
+      checkbox.className = 'h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500';
+      checkbox.addEventListener('change', () => {
+        if (checkbox.checked) {
+          selectedIds.add(recordId);
+        } else {
+          selectedIds.delete(recordId);
+        }
+        renderRecords();
+      });
+      return checkbox;
+    }
+
+    function createActionButton(label, variant, onClick) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = variant === 'danger'
+        ? 'inline-flex h-8 items-center justify-center rounded-md border border-rose-200 bg-white px-3 text-sm font-medium text-rose-600 transition hover:bg-rose-50'
+        : 'inline-flex h-8 items-center justify-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 transition hover:bg-slate-50';
+      button.textContent = label;
+      button.addEventListener('click', onClick);
+      return button;
+    }
+
+    function renderTable(recordsToRender) {
+      recordTableBody.innerHTML = '';
+
+      recordsToRender.forEach((record) => {
+        const row = document.createElement('tr');
+        row.className = 'hover:bg-slate-50';
+
+        const selectCell = document.createElement('td');
+        selectCell.className = 'px-5 py-4';
+        selectCell.appendChild(createCheckbox(record.id));
+
+        const dateCell = document.createElement('td');
+        dateCell.className = 'px-5 py-4 font-medium text-slate-800';
+        dateCell.textContent = record.date;
+
+        const typeCell = document.createElement('td');
+        typeCell.className = 'px-5 py-4';
+        typeCell.appendChild(createTypeBadge(record));
+
+        const categoryCell = document.createElement('td');
+        categoryCell.className = 'px-5 py-4 text-slate-700';
+        categoryCell.textContent = record.category;
+
+        const noteCell = document.createElement('td');
+        noteCell.className = 'max-w-[300px] truncate px-5 py-4 text-slate-500';
+        noteCell.title = record.note || '无备注';
+        noteCell.textContent = record.note || '无备注';
+
+        const sourceCell = document.createElement('td');
+        sourceCell.className = 'px-5 py-4 text-slate-500';
+        sourceCell.textContent = getSourceLabel(record.source);
+
+        const amountCell = document.createElement('td');
+        amountCell.className = `px-5 py-4 text-right font-semibold ${record.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}`;
+        amountCell.textContent = `${record.type === 'income' ? '+' : '-'}${formatCurrency(record.amount)}`;
+
+        const actionCell = document.createElement('td');
+        actionCell.className = 'px-5 py-4 text-right';
+        const actionWrap = document.createElement('div');
+        actionWrap.className = 'flex justify-end gap-2';
+        actionWrap.append(
+          createActionButton('编辑', 'normal', () => openModal('edit', record)),
+          createActionButton('删除', 'danger', () => deleteRecords([record.id]))
+        );
+        actionCell.appendChild(actionWrap);
+
+        row.append(selectCell, dateCell, typeCell, categoryCell, noteCell, sourceCell, amountCell, actionCell);
+        recordTableBody.appendChild(row);
+      });
+    }
+
+    function renderCards(recordsToRender) {
+      recordCards.innerHTML = '';
+
+      recordsToRender.forEach((record) => {
+        const card = document.createElement('article');
+        card.className = 'rounded-lg border border-slate-200 bg-white p-4';
+
+        const topRow = document.createElement('div');
+        topRow.className = 'flex items-start justify-between gap-3';
+
+        const left = document.createElement('div');
+        left.className = 'flex min-w-0 gap-3';
+        left.appendChild(createCheckbox(record.id));
+
+        const meta = document.createElement('div');
+        meta.className = 'min-w-0';
+
+        const category = document.createElement('p');
+        category.className = 'truncate text-base font-semibold text-slate-950';
+        category.textContent = record.category;
+
+        const date = document.createElement('p');
+        date.className = 'mt-1 text-sm text-slate-500';
+        date.textContent = `${record.date} · ${getSourceLabel(record.source)}`;
+
+        meta.append(category, date);
+        left.appendChild(meta);
+
+        const amount = document.createElement('p');
+        amount.className = `shrink-0 text-right text-lg font-semibold ${record.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}`;
+        amount.textContent = `${record.type === 'income' ? '+' : '-'}${formatCurrency(record.amount)}`;
+
+        topRow.append(left, amount);
+
+        const bottomRow = document.createElement('div');
+        bottomRow.className = 'mt-4 flex items-center justify-between gap-3';
+
+        const noteWrap = document.createElement('div');
+        noteWrap.className = 'min-w-0';
+        const badge = createTypeBadge(record);
+        const note = document.createElement('p');
+        note.className = 'mt-2 truncate text-sm text-slate-500';
+        note.textContent = record.note || '无备注';
+        noteWrap.append(badge, note);
+
+        const actions = document.createElement('div');
+        actions.className = 'flex shrink-0 gap-2';
+        actions.append(
+          createActionButton('编辑', 'normal', () => openModal('edit', record)),
+          createActionButton('删除', 'danger', () => deleteRecords([record.id]))
+        );
+
+        bottomRow.append(noteWrap, actions);
+        card.append(topRow, bottomRow);
+        recordCards.appendChild(card);
+      });
+    }
+
+    function renderRecords() {
+      const filteredRecords = getFilteredRecords();
+      const visibleIds = new Set(filteredRecords.map((record) => record.id));
+      selectedIds = new Set([...selectedIds].filter((id) => records.some((record) => record.id === id)));
+
+      const selectedVisibleCount = filteredRecords.filter((record) => selectedIds.has(record.id)).length;
+      recordCount.textContent = `当前结果 ${filteredRecords.length} 条，全部 ${records.length} 条，已选 ${selectedIds.size} 条`;
+      emptyState.classList.toggle('hidden', filteredRecords.length > 0);
+      bulkDeleteBtn.disabled = selectedIds.size === 0;
+      headerCheckbox.checked = filteredRecords.length > 0 && selectedVisibleCount === filteredRecords.length;
+      headerCheckbox.indeterminate = selectedVisibleCount > 0 && selectedVisibleCount < filteredRecords.length;
+
+      renderTable(filteredRecords);
+      renderCards(filteredRecords);
+    }
+
+    function refreshPage() {
+      updateDashboard();
+      updateCharts();
+      renderRecords();
+    }
+
+    function showUndoToast(message) {
+      toastText.textContent = message;
+      toast.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+        lastDeletedRecords = [];
+      }, 6000);
+    }
+
+    // 删除不再逐条弹确认；删除后提供短时间撤销，批量删除也共用这一套逻辑。
+    function deleteRecords(ids) {
+      const idSet = new Set(ids);
+      lastDeletedRecords = records.filter((record) => idSet.has(record.id));
+      if (lastDeletedRecords.length === 0) {
+        return;
+      }
+
+      records = records.filter((record) => !idSet.has(record.id));
+      selectedIds = new Set([...selectedIds].filter((id) => !idSet.has(id)));
+      saveRecords();
+      refreshPage();
+      showUndoToast(`已删除 ${lastDeletedRecords.length} 条记录`);
+    }
+
+    function clearAllRecords() {
+      if (records.length === 0) {
+        return;
+      }
+
+      lastDeletedRecords = [...records];
+      records = [];
+      selectedIds.clear();
+      saveRecords();
+      refreshPage();
+      showUndoToast(`已清空全部 ${lastDeletedRecords.length} 条记录`);
+    }
+
+    undoDeleteBtn.addEventListener('click', () => {
+      if (lastDeletedRecords.length === 0) {
+        return;
+      }
+
+      records = [...records, ...lastDeletedRecords];
+      lastDeletedRecords = [];
+      saveRecords();
+      refreshPage();
+      toast.classList.add('hidden');
+    });
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+
+      const amount = Number(amountInput.value);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        alert('请输入大于 0 的有效金额。');
+        amountInput.focus();
+        return;
+      }
+
+      const editingId = editingIdInput.value;
+      const recordData = {
+        amount: Math.round(amount * 100) / 100,
+        type: typeInput.value,
+        category: categoryInput.value,
+        date: dateInput.value,
+        note: noteInput.value.trim()
+      };
+
+      if (editingId) {
+        records = records.map((record) => record.id === editingId ? { ...record, ...recordData, source: record.source || 'manual' } : record);
+      } else {
+        records.push({
+          id: createId('manual'),
+          ...recordData,
+          source: 'manual',
+          sourceKey: ''
+        });
+      }
+
+      records = records.filter(isValidRecord);
+      saveRecords();
+      closeModal();
+      refreshPage();
+    });
+
+    openAddModalBtn.addEventListener('click', () => openModal('add'));
+    closeModalBtn.addEventListener('click', closeModal);
+    cancelFormBtn.addEventListener('click', closeModal);
+    modal.addEventListener('click', (event) => {
+      if (event.target === modal) {
+        closeModal();
+      }
+    });
+
+    [monthFilter, typeFilter, categoryFilter, searchInput].forEach((control) => {
+      control.addEventListener('input', renderRecords);
+      control.addEventListener('change', renderRecords);
+    });
+
+    selectAllBtn.addEventListener('click', () => {
+      getFilteredRecords().forEach((record) => selectedIds.add(record.id));
+      renderRecords();
+    });
+
+    clearSelectionBtn.addEventListener('click', () => {
+      selectedIds.clear();
+      renderRecords();
+    });
+
+    headerCheckbox.addEventListener('change', () => {
+      const filteredRecords = getFilteredRecords();
+      if (headerCheckbox.checked) {
+        filteredRecords.forEach((record) => selectedIds.add(record.id));
+      } else {
+        filteredRecords.forEach((record) => selectedIds.delete(record.id));
+      }
+      renderRecords();
+    });
+
+    bulkDeleteBtn.addEventListener('click', () => {
+      deleteRecords([...selectedIds]);
+    });
+
+    clearAllBtn.addEventListener('click', clearAllRecords);
+
+    exportBtn.addEventListener('click', () => {
+      const json = JSON.stringify(records, null, 2);
+      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `accounting-backup-${getTodayString()}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    });
+
+    async function readFileText(file) {
+      const buffer = await file.arrayBuffer();
+      const utf8Text = new TextDecoder('utf-8', { fatal: false }).decode(buffer);
+      if (!utf8Text.includes('\uFFFD')) {
+        return utf8Text;
+      }
+
+      try {
+        return new TextDecoder('gb18030', { fatal: false }).decode(buffer);
+      } catch (error) {
+        console.warn('GB18030 解码不可用，已回退到 UTF-8：', error);
+        return utf8Text;
+      }
+    }
+
+    function parseCsvRows(text) {
+      const rows = [];
+      let row = [];
+      let cell = '';
+      let inQuotes = false;
+      const normalizedText = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+
+      for (let index = 0; index < normalizedText.length; index += 1) {
+        const char = normalizedText[index];
+        const nextChar = normalizedText[index + 1];
+
+        if (char === '"') {
+          if (inQuotes && nextChar === '"') {
+            cell += '"';
+            index += 1;
+          } else {
+            inQuotes = !inQuotes;
+          }
+          continue;
+        }
+
+        if (char === ',' && !inQuotes) {
+          row.push(cell.trim());
+          cell = '';
+          continue;
+        }
+
+        if (char === '\n' && !inQuotes) {
+          row.push(cell.trim());
+          if (row.some(Boolean)) rows.push(row);
+          row = [];
+          cell = '';
+          continue;
+        }
+
+        cell += char;
+      }
+
+      row.push(cell.trim());
+      if (row.some(Boolean)) rows.push(row);
+      return rows;
+    }
+
+    async function readWorkbookRows(file) {
+      if (!window.XLSX) {
+        throw new Error('XLSX 解析库未加载，请联网后刷新页面再导入 .xlsx 文件。');
+      }
+
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
+      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+      return XLSX.utils.sheet_to_json(firstSheet, { header: 1, raw: true, defval: '' });
+    }
+
+    function normalizeHeader(value) {
+      return String(value || '').replace(/^\uFEFF/, '').replace(/\s/g, '').replace(/[()]/g, '（）');
+    }
+
+    function findHeaderIndex(headers, names) {
+      const normalizedNames = names.map(normalizeHeader);
+      return headers.findIndex((header) => normalizedNames.includes(normalizeHeader(header)));
+    }
+
+    function getCellEntry(headers, row, names) {
+      let firstMatchedEntry = { value: '', header: '' };
+
+      for (const name of names) {
+        const index = findHeaderIndex(headers, [name]);
+        if (index < 0) continue;
+
+        const entry = {
+          value: row[index],
+          header: headers[index]
+        };
+
+        if (!firstMatchedEntry.header) firstMatchedEntry = entry;
+        if (String(entry.value || '').trim()) return entry;
+      }
+
+      return firstMatchedEntry;
+    }
+
+    function getCellValue(headers, row, names) {
+      return getCellEntry(headers, row, names).value;
+    }
+
+    function excelSerialToDateString(value) {
+      const serial = Number(value);
+      if (!Number.isFinite(serial)) return '';
+      const utcValue = Math.round((serial - 25569) * 86400 * 1000);
+      const date = new Date(utcValue);
+      return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+    }
+
+    function parseDateValue(value) {
+      if (value instanceof Date && !Number.isNaN(value.getTime())) {
+        return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+      }
+
+      if (typeof value === 'number') {
+        return excelSerialToDateString(value);
+      }
+
+      const match = String(value || '').match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+      if (!match) return '';
+      return `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`;
+    }
+
+    function parseAmountValue(value) {
+      const cleaned = String(value || '')
+        .replace(/[￥¥,\s元]/g, '')
+        .replace(/[^\d.+-]/g, '');
+      const amount = Number(cleaned);
+      return Number.isFinite(amount) ? amount : NaN;
+    }
+
+    function normalizeBillType(incomeExpenseText, amount) {
+      const text = String(incomeExpenseText || '').trim();
+      if (text.includes('不计') || text.includes('中性')) return '';
+      if (text.includes('收入') || text === '收') return 'income';
+      if (text.includes('支出') || text === '支') return 'expense';
+      if (Number.isFinite(amount) && amount < 0) return 'expense';
+      return 'expense';
+    }
+
+    function inferCategory(text, type) {
+      const sourceText = String(text || '');
+      if (type === 'income' && /工资|薪资|薪水|奖金|劳务|报销|转账/.test(sourceText)) return '工资';
+      if (/餐|饭|食堂|外卖|美团|饿了么|咖啡|奶茶|麦当劳|肯德基|瑞幸|星巴克|火锅|烧烤|吉野家|和府|拌饭/.test(sourceText)) return '餐饮';
+      if (/交通|地铁|公交|打车|滴滴|高德|铁路|火车|机票|航旅|12306|停车|加油|高速|网约车|单车|哈啰|一卡通/.test(sourceText)) return '交通';
+      if (/购物|淘宝|天猫|京东|拼多多|抖音|快手|小红书|超市|便利店|商场|商城|苏宁|唯品会|云柜/.test(sourceText)) return '购物';
+      if (/娱乐|电影|影院|游戏|会员|音乐|视频|优酷|腾讯视频|爱奇艺|哔哩|B站|KTV|虚拟物品/.test(sourceText)) return '娱乐';
+      return type === 'income' ? '工资' : '其他';
+    }
+
+    function findBillHeaderRow(rows) {
+      return rows.findIndex((row) => {
+        const joined = row.join(',');
+        return /交易时间|交易创建时间|付款时间|日期/.test(joined) && /金额|收\/支|收支/.test(joined);
+      });
+    }
+
+    function detectSource(headers, fileName) {
+      const joined = `${fileName} ${headers.join(',')}`;
+      if (/微信|当前状态|支付方式/.test(joined)) return 'wechat';
+      if (/支付宝|交易创建时间|资金状态|商家订单号/.test(joined)) return 'alipay';
+      return 'csv';
+    }
+
+    // 统一转换逻辑：支付宝 CSV 和微信 XLSX 的字段不同，但最终都会变成同一套 record。
+    function convertRowsToRecords(rows, fileName) {
+      const headerRowIndex = findBillHeaderRow(rows);
+      if (headerRowIndex === -1) {
+        throw new Error(`未识别到账单表头：${fileName}`);
+      }
+
+      const headers = rows[headerRowIndex].map((header) => String(header || '').trim());
+      const dataRows = rows.slice(headerRowIndex + 1);
+      const source = detectSource(headers, fileName);
+      const importedRecords = [];
+      let skipped = 0;
+
+      dataRows.forEach((row, index) => {
+        const date = parseDateValue(getCellValue(headers, row, ['交易时间', '交易创建时间', '付款时间', '日期', '时间']));
+        const incomeExpense = getCellValue(headers, row, ['收/支', '收支', '收入/支出']);
+        const amountEntry = getCellEntry(headers, row, ['金额(元)', '金额（元）', '金额', '交易金额', '订单金额', '收入金额（+元）', '支出金额（-元）']);
+        const parsedAmount = parseAmountValue(amountEntry.value);
+        let type = normalizeBillType(incomeExpense, parsedAmount);
+        if (!incomeExpense && String(amountEntry.header).includes('收入')) type = 'income';
+        if (!incomeExpense && String(amountEntry.header).includes('支出')) type = 'expense';
+        const amount = Math.abs(parsedAmount);
+
+        const platformCategory = getCellValue(headers, row, ['交易分类', '交易类型', '类型', '分类']);
+        const counterparty = getCellValue(headers, row, ['交易对方', '对方', '商户名称', '收/付款方式']);
+        const product = getCellValue(headers, row, ['商品', '商品名称', '商品说明', '交易说明', '说明']);
+        const sourceNote = getCellValue(headers, row, ['备注', '账单备注']);
+        const status = getCellValue(headers, row, ['交易状态', '当前状态', '状态']);
+        const transactionNo = getCellValue(headers, row, ['交易单号', '交易号', '商户单号', '商家订单号', '订单号', '流水号']);
+
+        if (!date || !type || !Number.isFinite(amount) || amount <= 0 || /交易关闭|已关闭|失败|取消|退款成功/.test(String(status))) {
+          skipped += 1;
+          return;
+        }
+
+        const noteParts = [counterparty, product, sourceNote].map((value) => String(value || '').trim()).filter((value) => value && value !== '/');
+        const note = noteParts.join(' - ').slice(0, 80);
+        const category = inferCategory(`${platformCategory} ${counterparty} ${product} ${sourceNote}`, type);
+        const sourceKey = transactionNo
+          ? `${source}|${String(transactionNo).trim()}`
+          : `${source}|${date}|${type}|${amount.toFixed(2)}|${platformCategory}|${counterparty}|${product}|${sourceNote}`;
+
+        const record = {
+          id: createId(source),
+          amount,
+          type,
+          category,
+          date,
+          note,
+          source,
+          sourceKey
+        };
+
+        if (isValidRecord(record)) {
+          importedRecords.push(record);
+        } else {
+          skipped += 1;
+        }
+      });
+
+      return { records: importedRecords, skipped, source };
+    }
+
+    function mergeImportedRecords(importedRecords) {
+      const existingKeys = new Set(records.map((record) => record.sourceKey).filter(Boolean));
+      const existingFallbackKeys = new Set(records.map((record) => `${record.date}|${record.type}|${record.amount.toFixed(2)}|${record.note}`));
+      const mergedRecords = [];
+      let duplicateCount = 0;
+
+      importedRecords.forEach((record) => {
+        const fallbackKey = `${record.date}|${record.type}|${record.amount.toFixed(2)}|${record.note}`;
+        if ((record.sourceKey && existingKeys.has(record.sourceKey)) || existingFallbackKeys.has(fallbackKey)) {
+          duplicateCount += 1;
+          return;
+        }
+
+        if (record.sourceKey) existingKeys.add(record.sourceKey);
+        existingFallbackKeys.add(fallbackKey);
+        mergedRecords.push(record);
+      });
+
+      records = [...records, ...mergedRecords];
+      saveRecords();
+      refreshPage();
+      return { addedCount: mergedRecords.length, duplicateCount };
+    }
+
+    function importJsonBackup(text) {
+      const importedData = JSON.parse(text);
+      if (!Array.isArray(importedData)) {
+        throw new Error('JSON 根节点必须是数组。');
+      }
+
+      const validRecords = importedData.filter(isValidRecord);
+      records = validRecords;
+      selectedIds.clear();
+      saveRecords();
+      refreshPage();
+      return { addedCount: validRecords.length, duplicateCount: 0, skipped: importedData.length - validRecords.length, mode: 'replace' };
+    }
+
+    async function importOneFile(file) {
+      const fileName = file.name.toLowerCase();
+
+      if (fileName.endsWith('.json') || file.type === 'application/json') {
+        const text = await readFileText(file);
+        return importJsonBackup(text);
+      }
+
+      if (fileName.endsWith('.csv') || file.type.includes('csv')) {
+        const text = await readFileText(file);
+        const result = convertRowsToRecords(parseCsvRows(text), file.name);
+        const merged = mergeImportedRecords(result.records);
+        return { ...merged, skipped: result.skipped, mode: 'append', source: result.source };
+      }
+
+      if (fileName.endsWith('.xlsx') || fileName.endsWith('.xls')) {
+        const rows = await readWorkbookRows(file);
+        const result = convertRowsToRecords(rows, file.name);
+        const merged = mergeImportedRecords(result.records);
+        return { ...merged, skipped: result.skipped, mode: 'append', source: result.source };
+      }
+
+      throw new Error(`不支持的文件类型：${file.name}`);
+    }
+
+    importFile.addEventListener('change', async (event) => {
+      const files = [...event.target.files];
+      if (files.length === 0) return;
+
+      try {
+        const summary = { addedCount: 0, duplicateCount: 0, skipped: 0, replaced: false };
+
+        for (const file of files) {
+          const result = await importOneFile(file);
+          summary.addedCount += result.addedCount;
+          summary.duplicateCount += result.duplicateCount;
+          summary.skipped += result.skipped;
+          summary.replaced = summary.replaced || result.mode === 'replace';
+        }
+
+        alert(summary.replaced
+          ? `JSON 备份导入完成：恢复 ${summary.addedCount} 条，无效跳过 ${summary.skipped} 条。`
+          : `账单合并完成：新增 ${summary.addedCount} 条，重复跳过 ${summary.duplicateCount} 条，无效或中性交易跳过 ${summary.skipped} 条。`);
+      } catch (error) {
+        alert(`导入失败：${error.message}`);
+      } finally {
+        importFile.value = '';
+      }
+    });
+
+    monthFilter.value = '';
+    refreshPage();
+  </script>
+</body>
+</html>
